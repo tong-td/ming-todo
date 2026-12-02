@@ -1,0 +1,1298 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="pi-plugin-chrome" content="v2" />
+    <title>MING·待办</title>
+    <style>
+      :root {
+        color-scheme: light;
+        --bg: #ffffff;
+        --grid: #d4d4d4;
+        --grid-strong: #b9b9b9;
+        --head: #fff200;
+        --head-fg: #1f1f1f;
+        --fg: #1f2328;
+        --muted: #6b7075;
+        --hover: #f2f8ff;
+        --sel: #217346;
+        --del: #c0392b;
+        --pending: #b8860b;
+      }
+      :root[data-base="dark"] {
+        color-scheme: dark;
+        --bg: #1a1c1f;
+        --grid: #34383d;
+        --grid-strong: #454a51;
+        --head: #6f6a00;
+        --head-fg: #ffe95c;
+        --fg: #e6e9ef;
+        --muted: #98a1ab;
+        --hover: #23262b;
+        --sel: #4caf82;
+        --del: #ef6b5e;
+        --pending: #e0b64b;
+      }
+      * { box-sizing: border-box; }
+      html, body { height: 100%; }
+      body {
+        margin: 0;
+        display: flex;
+        flex-direction: column;
+        padding: var(--pi-plugin-titlebar-height, 0px) 0 0;
+        background: var(--bg);
+        color: var(--fg);
+        font: 13px/1.4 "Segoe UI", "Microsoft YaHei", -apple-system, sans-serif;
+        overflow: hidden;
+      }
+
+      /* ---------- toolbar ---------- */
+      .bar {
+        flex: 0 0 auto;
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 10px 14px;
+        border-bottom: 1px solid var(--grid);
+      }
+      .brand {
+        font-size: 14px;
+        font-weight: 620;
+        letter-spacing: .01em;
+      }
+      .stats {
+        color: var(--muted);
+        font-variant-numeric: tabular-nums;
+      }
+      .stats b { color: var(--fg); font-weight: 600; }
+      .spacer { flex: 1 1 auto; }
+      .group {
+        display: flex;
+        border: 1px solid var(--grid-strong);
+        border-radius: 6px;
+        overflow: hidden;
+      }
+      .group button {
+        border: 0;
+        border-right: 1px solid var(--grid-strong);
+        background: transparent;
+        color: var(--muted);
+        padding: 5px 10px;
+        font: inherit;
+        cursor: pointer;
+      }
+      .group button:last-child { border-right: 0; }
+      .group button[aria-pressed="true"] {
+        background: var(--sel);
+        color: #fff;
+      }
+      .add {
+        border: 1px solid var(--sel);
+        background: transparent;
+        color: var(--sel);
+        border-radius: 6px;
+        padding: 5px 12px;
+        font: inherit;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      .add:hover { background: color-mix(in oklab, var(--sel) 12%, transparent); }
+
+      /* ---------- sheet ---------- */
+      .wrap {
+        flex: 1 1 auto;
+        overflow: auto;
+      }
+      table {
+        border-collapse: separate;
+        border-spacing: 0;
+        width: 100%;
+        table-layout: fixed;
+      }
+      col.c-no { width: 42px; }
+      col.c-mod { width: 108px; }
+      col.c-status { width: 96px; }
+      col.c-date { width: 96px; }
+      col.c-del { width: 34px; }
+
+      thead th {
+        position: sticky;
+        top: 0;
+        z-index: 3;
+        background: var(--head);
+        color: var(--head-fg);
+        font-weight: 700;
+        text-align: center;
+        height: 32px;
+        padding: 0 8px;
+        border-right: 1px solid var(--grid-strong);
+        border-bottom: 1px solid var(--grid-strong);
+        white-space: nowrap;
+      }
+      thead th:first-child { border-left: 1px solid var(--grid-strong); }
+
+      tbody td {
+        height: 30px;
+        padding: 0;
+        border-right: 1px solid var(--grid);
+        border-bottom: 1px solid var(--grid);
+        vertical-align: middle;
+        overflow: hidden;
+      }
+      tbody td:first-child { border-left: 1px solid var(--grid); }
+      tbody tr:hover td { background: var(--hover); }
+      tbody tr.sel td { box-shadow: inset 0 1px 0 var(--sel), inset 0 -1px 0 var(--sel); }
+      tbody tr.sel td:first-child { box-shadow: inset 1px 0 0 var(--sel), inset 0 1px 0 var(--sel), inset 0 -1px 0 var(--sel); }
+      tbody tr.sel td:last-child { box-shadow: inset -1px 0 0 var(--sel), inset 0 1px 0 var(--sel), inset 0 -1px 0 var(--sel); }
+
+      .no {
+        text-align: center;
+        color: var(--muted);
+        font-variant-numeric: tabular-nums;
+        background: color-mix(in oklab, var(--fg) 3%, transparent);
+      }
+      .mod {
+        text-align: center;
+        font-weight: 600;
+        color: var(--fg);
+        background: color-mix(in oklab, var(--fg) 4%, transparent);
+      }
+      .cell {
+        padding: 5px 10px;
+        min-height: 30px;
+        display: flex;
+        align-items: center;
+        outline: none;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .cell:focus {
+        background: color-mix(in oklab, var(--sel) 10%, transparent);
+        box-shadow: inset 0 0 0 2px var(--sel);
+        white-space: normal;
+      }
+      .mod .cell { justify-content: center; padding: 5px 6px; }
+      .mod .cell:empty::before {
+        content: "分类";
+        color: color-mix(in oklab, var(--fg) 30%, transparent);
+        font-weight: 400;
+      }
+      .mod .cell[contenteditable="plaintext-only"]:empty:focus::before { content: ""; }
+
+      .status {
+        width: 100%;
+        height: 100%;
+        border: 0;
+        background: transparent;
+        font: inherit;
+        cursor: pointer;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 5px;
+        color: var(--muted);
+      }
+      .status .mark {
+        width: 13px;
+        height: 13px;
+        border: 1px solid var(--grid-strong);
+        border-radius: 3px;
+        display: inline-block;
+        position: relative;
+        flex: 0 0 auto;
+      }
+      .status[data-status="done"] { color: var(--sel); font-weight: 600; }
+      .status[data-status="done"] .mark {
+        background: var(--sel);
+        border-color: var(--sel);
+      }
+      .status[data-status="done"] .mark::after {
+        content: "";
+        position: absolute;
+        left: 3.5px;
+        top: 0.5px;
+        width: 4px;
+        height: 8px;
+        border: solid #fff;
+        border-width: 0 2px 2px 0;
+        transform: rotate(42deg);
+      }
+      .status[data-status="pending"] { color: var(--pending); font-weight: 600; }
+      .status[data-status="pending"] .mark { border-style: dashed; border-color: var(--pending); }
+
+      .del {
+        opacity: .32;
+        border: 0;
+        background: transparent;
+        color: var(--del);
+        cursor: pointer;
+        width: 100%;
+        height: 100%;
+        font-size: 15px;
+        line-height: 1;
+      }
+      tbody tr:hover .del { opacity: .8; }
+      .del:hover { opacity: 1; }
+
+      .empty {
+        padding: 40px 16px;
+        text-align: center;
+        color: var(--muted);
+      }
+      .foot {
+        flex: 0 0 auto;
+        padding: 7px 14px;
+        border-top: 1px solid var(--grid);
+        color: var(--muted);
+        font-size: 12px;
+        display: flex;
+        gap: 14px;
+      }
+      kbd {
+        border: 1px solid var(--grid-strong);
+        border-bottom-width: 2px;
+        border-radius: 4px;
+        padding: 0 4px;
+        font-size: 11px;
+        font-family: inherit;
+      }
+      /* ---- responsive + Excel-faithful header ---- */
+      :root[data-base="dark"] {
+        --head: #ffe600;
+        --head-fg: #1f1f1f;
+      }
+      table { min-width: 900px; }
+      .bar { flex-wrap: nowrap; overflow-x: auto; white-space: nowrap; }
+      .bar > * { flex: 0 0 auto; }
+      @media (max-width: 820px) {
+        .brand { display: none; }
+        .foot { display: none; }
+      }
+      /* ---------- 完成情况：Excel 下拉单元格 ---------- */
+      .status-cell {
+        height: 100%;
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        padding-left: 8px;
+        cursor: pointer;
+        user-select: none;
+      }
+      .status-label {
+        flex: 1 1 auto;
+        color: var(--fg);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .status-cell[data-status="pending"] .status-label { color: var(--pending); }
+      .status-arrow {
+        flex: 0 0 auto;
+        width: 16px;
+        height: 16px;
+        margin-right: 3px;
+        border: 0;
+        border-radius: 2px;
+        background: var(--sel);
+        color: #fff;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        opacity: .5;
+        cursor: pointer;
+        padding: 0;
+      }
+      tbody tr:hover .status-arrow { opacity: 1; }
+      .status-menu {
+        position: fixed;
+        z-index: 40;
+        min-width: 124px;
+        padding: 4px;
+        background: var(--bg);
+        border: 1px solid var(--grid-strong);
+        border-radius: 4px;
+        box-shadow: 0 8px 22px rgba(0, 0, 0, .18);
+        opacity: 0;
+        transform: translateY(-3px);
+        transition: opacity 90ms ease, transform 90ms ease;
+      }
+      .status-menu.open { opacity: 1; transform: none; }
+      .status-item {
+        width: 100%;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        border: 0;
+        background: transparent;
+        color: var(--fg);
+        padding: 6px 8px;
+        border-radius: 3px;
+        font: inherit;
+        text-align: left;
+        cursor: pointer;
+      }
+      .status-item:hover { background: var(--hover); }
+      .status-item .tick { color: var(--sel); font-weight: 700; }
+      /* ---------- 创建时间 / 完成时间（自动列） ---------- */
+      td.date .cell {
+        justify-content: center;
+        padding: 5px 4px;
+        color: var(--muted);
+        font-variant-numeric: tabular-nums;
+        font-size: 12px;
+        white-space: nowrap;
+      }
+      td.date .cell:empty::before {
+        content: "—";
+        color: color-mix(in oklab, var(--fg) 28%, transparent);
+      }
+      td.date.done .cell {
+        color: var(--sel);
+        font-weight: 600;
+      }
+      td.date .cell:focus { font-size: 12px; }
+      /* ---------- 表头颜色按钮 / 取色器 ---------- */
+      .head-color {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        border: 1px solid var(--grid-strong);
+        background: transparent;
+        color: var(--muted);
+        border-radius: 6px;
+        padding: 5px 10px;
+        font: inherit;
+        cursor: pointer;
+      }
+      .head-color:hover { color: var(--fg); }
+      .swatch-dot {
+        width: 12px;
+        height: 12px;
+        border-radius: 3px;
+        border: 1px solid color-mix(in oklab, var(--fg) 25%, transparent);
+        background: var(--head);
+        display: inline-block;
+      }
+      .header-picker { padding: 8px; }
+      .swatch-grid {
+        display: grid;
+        grid-template-columns: repeat(4, 26px);
+        gap: 6px;
+        margin-bottom: 8px;
+      }
+      .swatch {
+        width: 26px;
+        height: 22px;
+        border-radius: 4px;
+        border: 1px solid color-mix(in oklab, var(--fg) 22%, transparent);
+        cursor: pointer;
+        padding: 0;
+      }
+      .swatch.active {
+        outline: 2px solid var(--sel);
+        outline-offset: 1px;
+      }
+      .custom-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        padding: 4px 2px 8px;
+        color: var(--muted);
+        font-size: 12px;
+      }
+      .custom-row input[type="color"] {
+        width: 44px;
+        height: 24px;
+        padding: 0;
+        border: 1px solid var(--grid-strong);
+        border-radius: 4px;
+        background: transparent;
+        cursor: pointer;
+      }
+      /* ---------- 选中 / 小手柄拖动 / 落点指示 ---------- */
+      td.no,
+      td.mod {
+        user-select: none;
+      }
+      .grip {
+        cursor: grab;
+        color: color-mix(in oklab, var(--fg) 26%, transparent);
+        font-size: 11px;
+        line-height: 1;
+        user-select: none;
+        touch-action: none;
+      }
+      .grip:active {
+        cursor: grabbing;
+      }
+      tbody tr:hover .grip,
+      .grip:hover,
+      .grip:active {
+        color: color-mix(in oklab, var(--fg) 58%, transparent);
+      }
+      .no {
+        position: relative;
+      }
+      .no .grip {
+        position: absolute;
+        left: 4px;
+        top: 50%;
+        transform: translateY(-50%);
+      }
+      td.mod .cell {
+        cursor: text;
+      }
+      .group-grip {
+        position: absolute;
+        left: 4px;
+        top: 4px;
+        z-index: 2;
+      }
+      td.mod .cell[contenteditable="plaintext-only"] {
+        cursor: text;
+        user-select: text;
+      }
+      tbody tr.selected td {
+        background: color-mix(in oklab, var(--sel) 12%, transparent);
+      }
+      tbody tr.selected td:first-child {
+        box-shadow: inset 2px 0 0 var(--sel);
+      }
+      tbody tr.dragging td {
+        opacity: .4;
+      }
+      tbody tr.drop-above td {
+        box-shadow: inset 0 2px 0 var(--sel);
+      }
+      tbody tr.drop-below td {
+        box-shadow: inset 0 -2px 0 var(--sel);
+      }
+      body.dragging-active {
+        cursor: grabbing;
+        user-select: none;
+      }
+      /* ---------- 列宽拖拽 ---------- */
+      thead th {
+        position: relative;
+      }
+      .col-grip {
+        position: absolute;
+        top: 0;
+        right: -3px;
+        width: 7px;
+        height: 100%;
+        cursor: col-resize;
+        z-index: 6;
+      }
+      .col-grip:hover,
+      body.col-resizing .col-grip {
+        background: color-mix(in oklab, var(--sel) 45%, transparent);
+      }
+      body.col-resizing {
+        cursor: col-resize;
+        user-select: none;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="bar">
+      <span class="brand">MING·待办</span>
+      <span class="stats" id="stats"></span>
+      <span class="spacer"></span>
+      <div class="group" id="filters">
+        <button data-filter="all" aria-pressed="true">全部</button>
+        <button data-filter="open" aria-pressed="false">未完成</button>
+        <button data-filter="done" aria-pressed="false">已完成</button>
+      </div>
+      <button class="head-color" id="head-color" title="设置表头颜色">
+        <span class="swatch-dot" id="head-swatch"></span>表头色
+      </button>
+      <button class="add" id="add">＋ 新增行</button>
+    </div>
+    <div class="wrap">
+      <table>
+        <colgroup>
+          <col data-col="0" /><col data-col="1" /><col data-col="2" /><col data-col="3" />
+          <col data-col="4" /><col data-col="5" /><col data-col="6" />
+        </colgroup>
+        <thead>
+          <tr>
+            <th>#</th><th>分类</th><th style="text-align:left;padding-left:10px">待办事项</th><th>完成情况</th><th>创建时间</th><th>完成时间</th><th>操作</th>
+          </tr>
+        </thead>
+        <tbody id="tbody"></tbody>
+      </table>
+      <div class="empty" id="empty" hidden>还没有内容，点右上角「＋ 新增行」开始。</div>
+    </div>
+    <div class="foot">
+      <span>单击单元格可编辑，<kbd>Enter</kbd> 保存 / <kbd>Esc</kbd> 取消</span>
+      <span>点「完成情况」右侧箭头选择：完成 / 待定 / 清除</span>
+    </div>
+
+    <script>
+      const bridge = window.pluginBridge;
+      const hasBridge = !!bridge?.invoke;
+      const LS_KEY = "local.minitodo.sheet";
+      const FILTERS = new Set(["all", "open", "done"]);
+      let sheet = { version: 1, updatedAt: 0, rows: [] };
+      let filter = "all";
+      let editing = false;
+      let lastStamp = -1;
+
+      const uid = () => "r" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+      const normStatus = (v) => (v === "done" || v === "pending" ? v : "");
+      const statusLabel = (s) => (s === "done" ? "完成" : s === "pending" ? "待定" : "未标记");
+
+      /** 本地日期 YYYY-MM-DD */
+      function todayStr() {
+        const d = new Date();
+        return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+      }
+      const normDate = (v) => (typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v.trim()) ? v.trim() : "");
+      const normColor = (v) => {
+        const text = typeof v === "string" ? v.trim().toLowerCase() : "";
+        if (/^#[0-9a-f]{6}$/.test(text)) return text;
+        if (/^#[0-9a-f]{3}$/.test(text)) return "#" + text[1] + text[1] + text[2] + text[2] + text[3] + text[3];
+        return "";
+      };
+      const HEADER_PRESETS = ["#fff200", "#ffd966", "#d9e7ff", "#e2efda", "#fde2e1", "#e4dfec", "#f2f2f2", "#1f2937"];
+      /** 深底配浅字，浅底配深字 */
+      function contrastText(hex) {
+        const r = parseInt(hex.slice(1, 3), 16) / 255;
+        const g = parseInt(hex.slice(3, 5), 16) / 255;
+        const b = parseInt(hex.slice(5, 7), 16) / 255;
+        const lin = (c) => (c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4));
+        const luminance = 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+        return luminance > 0.55 ? "#1f1f1f" : "#f8fafc";
+      }
+      function applyHeader() {
+        const color = normColor(sheet.headerColor);
+        const root = document.documentElement;
+        if (!color) {
+          root.style.removeProperty("--head");
+          root.style.removeProperty("--head-fg");
+        } else {
+          root.style.setProperty("--head", color);
+          root.style.setProperty("--head-fg", contrastText(color));
+        }
+        const dot = document.getElementById("head-swatch");
+        if (dot) dot.style.background = color || "var(--head, #fff200)";
+      }
+      /** 手输日期归一化：2026/1/5、2026.1.5、20260105、2026-01-05 都接受 -> 2026-01-05 */
+      function parseLooseDate(input) {
+        const text = String(input ?? "").trim();
+        if (!text) return "";
+        let m = text.match(/^(\d{4})[-/.年](\d{1,2})[-/.月](\d{1,2})日?$/);
+        if (!m) m = text.match(/^(\d{4})(\d{2})(\d{2})$/);
+        if (!m) return normDate(text);
+        const [, y, mo, d] = m;
+        const month = Number(mo);
+        const day = Number(d);
+        if (month < 1 || month > 12 || day < 1 || day > 31) return "";
+        return y + "-" + String(month).padStart(2, "0") + "-" + String(day).padStart(2, "0");
+      }
+
+      /** 完成时间：状态变成 done 时写入当天，离开 done 清空 */
+      function applyDoneAt(row, before) {
+        if (row.status === "done") {
+          if (before !== "done" || !normDate(row.doneAt)) row.doneAt = todayStr();
+        } else {
+          row.doneAt = "";
+        }
+      }
+
+      function normalize(raw) {
+        const rows = Array.isArray(raw?.rows) ? raw.rows : [];
+        return {
+          version: 1,
+          headerColor: normColor(raw?.headerColor),
+          colWidths: Array.isArray(raw?.colWidths) ? raw.colWidths.slice(0, 7) : [],
+          updatedAt: Number(raw?.updatedAt) || 0,
+          rows: rows.map((r) => {
+            const status = normStatus(r?.status);
+            return {
+              id: typeof r?.id === "string" && r.id ? r.id : uid(),
+              module: typeof r?.module === "string" ? r.module : "",
+              text: typeof r?.text === "string" ? r.text : "",
+              status,
+              createdAt: normDate(r?.createdAt) || todayStr(),
+              doneAt: status === "done" ? normDate(r?.doneAt) || todayStr() : "",
+            };
+          }),
+        };
+      }
+
+      async function load() {
+        let raw = null;
+        if (hasBridge) {
+          const settings = await bridge.invoke("plugin.getSettings");
+          raw = settings?.sheet ?? null;
+          if (!raw) {
+            try { raw = JSON.parse(localStorage.getItem(LS_KEY) || "null"); } catch { raw = null; }
+          }
+        } else {
+          try { raw = JSON.parse(localStorage.getItem(LS_KEY) || "null"); } catch { raw = null; }
+          if (!raw) raw = { updatedAt: 0, rows: demoRows() };
+        }
+        sheet = normalize(raw);
+        lastStamp = sheet.updatedAt;
+        render();
+      }
+
+      /**
+       * 写回权威数据源。
+       * 宿主不允许面板直接调 plugin.setSettings，唯一通道是 skill.* 白名单方法
+       * （这里用 skill.setEnabled），宿主会把它转到插件进程的 onPanelInvoke。
+       */
+      async function persist() {
+        sheet.updatedAt = Date.now();
+        lastStamp = sheet.updatedAt;
+        localStorage.setItem(LS_KEY, JSON.stringify(sheet)); // 面板本地缓存
+        if (!hasBridge) return true;
+        try {
+          const result = await bridge.invoke("skill.setEnabled", {
+            id: "minitodo.sync",
+            enabled: true,
+            sheet,
+          });
+          if (result && typeof result.updatedAt === "number") lastStamp = result.updatedAt;
+          return true;
+        } catch (error) {
+          bridge
+            .invoke("ui.showToast", { message: "保存失败：" + (error?.message || error) })
+            .catch(() => {});
+          console.error("[minitodo] persist failed", error);
+          return false;
+        }
+      }
+
+      function demoRows() {
+        return [];
+      }
+
+      /* ---------- render ---------- */
+      function visibleRows() {
+        return sheet.rows.filter((r) =>
+          filter === "done" ? r.status === "done" : filter === "open" ? r.status !== "done" : true,
+        );
+      }
+
+      /* ---------- 选中 + 按住拖动排序 ---------- */
+      // selection: { kind: "group" | "row", ids: string[], module: string }
+      let selection = { kind: null, ids: [], module: "" };
+      let dragCtx = null;
+
+      function setSelection(kind, ids, module) {
+        selection = { kind, ids: ids.slice(), module: module || "" };
+        document.querySelectorAll("tbody tr.selected").forEach((tr) => tr.classList.remove("selected"));
+        document.querySelectorAll("tbody td.mod.selected").forEach((td) => td.classList.remove("selected"));
+        ids.forEach((id) => {
+          const tr = document.querySelector(`tbody tr[data-id="${id}"]`);
+          if (tr) tr.classList.add("selected");
+        });
+      }
+
+      function clearDropMarks() {
+        document.querySelectorAll("tbody tr.drop-above, tbody tr.drop-below").forEach((tr) => {
+          tr.classList.remove("drop-above", "drop-below");
+        });
+      }
+
+      /** 把 ids 对应的行整体移动到 targetId 之前/之后 */
+      async function moveRows(ids, targetId, placeAfter) {
+        const moving = sheet.rows.filter((r) => ids.includes(r.id));
+        if (!moving.length) return;
+        const rest = sheet.rows.filter((r) => !ids.includes(r.id));
+        let at = rest.findIndex((r) => r.id === targetId);
+        if (at < 0) at = rest.length;
+        rest.splice(placeAfter ? at + 1 : at, 0, ...moving);
+        sheet.rows = rest;
+        await persist();
+        render();
+      }
+
+      function beginDrag(event, ids) {
+        if (event.button !== 0) return;
+        const editingCell = event.target.closest(".cell");
+        if (editingCell && editingCell.isContentEditable && document.activeElement === editingCell) return;
+        dragCtx = { ids: ids.slice(), x: event.clientX, y: event.clientY, active: false, targetId: null, after: false };
+        window.addEventListener("pointermove", onDragMove);
+        window.addEventListener("pointerup", onDragEnd, { once: true });
+      }
+
+      function onDragMove(event) {
+        if (!dragCtx) return;
+        if (!dragCtx.active) {
+          if (Math.abs(event.clientY - dragCtx.y) < 4 && Math.abs(event.clientX - dragCtx.x) < 6) return;
+          dragCtx.active = true;
+          document.body.classList.add("dragging-active");
+          clearSelection();
+          dragCtx.ids.forEach((id) => {
+            const tr = document.querySelector(`tbody tr[data-id="${id}"]`);
+            if (tr) tr.classList.add("dragging");
+          });
+        }
+        event.preventDefault();
+        const el = document.elementFromPoint(event.clientX, event.clientY);
+        const tr = el ? el.closest("tbody tr") : null;
+        clearDropMarks();
+        if (!tr || !tr.dataset.id) return;
+        const rowId = tr.dataset.id;
+        if (dragCtx.ids.includes(rowId)) {
+          dragCtx.targetId = null; // 落点在自己这组里，忽略
+          return;
+        }
+        const rect = tr.getBoundingClientRect();
+        dragCtx.targetId = rowId;
+        dragCtx.after = event.clientY > rect.top + rect.height / 2;
+        tr.classList.add(dragCtx.after ? "drop-below" : "drop-above");
+      }
+
+      async function onDragEnd() {
+        window.removeEventListener("pointermove", onDragMove);
+        const ctx = dragCtx;
+        dragCtx = null;
+        clearDropMarks();
+        document.querySelectorAll("tbody tr.dragging").forEach((tr) => tr.classList.remove("dragging"));
+        document.body.classList.remove("dragging-active");
+        if (!ctx || !ctx.active || !ctx.targetId) return;
+        await moveRows(ctx.ids, ctx.targetId, ctx.after);
+      }
+
+      function clearSelection() {
+        selection = { kind: null, ids: [], module: "" };
+        document.querySelectorAll("tbody tr.selected").forEach((tr) => tr.classList.remove("selected"));
+      }
+      /* ---------- 列宽：读取 / 应用 / 拖动边框调整 ---------- */
+      const COL_DEFAULTS = [42, 108, 0, 96, 96, 96, 34];
+      const COL_MIN = 44;
+
+      const colEls = () => [...document.querySelectorAll("colgroup col")];
+
+      function currentWidths() {
+        const stored = Array.isArray(sheet.colWidths) ? sheet.colWidths : [];
+        return COL_DEFAULTS.map((d, i) => (Number(stored[i]) > 0 ? Number(stored[i]) : d));
+      }
+
+      function applyColWidths() {
+        const widths = currentWidths();
+        colEls().forEach((col, i) => {
+          if (widths[i] > 0) col.style.width = widths[i] + "px";
+          else col.style.removeProperty("width");
+        });
+      }
+
+      function startColResize(event, index) {
+        event.preventDefault();
+        event.stopPropagation();
+        const cols = colEls();
+        const startX = event.clientX;
+        const widths = currentWidths();
+        const a = Math.round(cols[index].getBoundingClientRect().width);
+        const b = Math.round(cols[index + 1].getBoundingClientRect().width);
+        widths[index] = a;
+        widths[index + 1] = b;
+        document.body.classList.add("col-resizing");
+
+        const move = (moveEvent) => {
+          const delta = moveEvent.clientX - startX;
+          const na = Math.max(COL_MIN, a + delta);
+          const nb = Math.max(COL_MIN, b - delta);
+          widths[index] = na;
+          widths[index + 1] = nb;
+          cols[index].style.width = na + "px";
+          cols[index + 1].style.width = nb + "px";
+        };
+        const up = async () => {
+          window.removeEventListener("pointermove", move);
+          window.removeEventListener("pointerup", up);
+          document.body.classList.remove("col-resizing");
+          sheet.colWidths = widths.slice();
+          await persist();
+        };
+        window.addEventListener("pointermove", move);
+        window.addEventListener("pointerup", up);
+      }
+
+      function initColResize() {
+        const ths = [...document.querySelectorAll("thead th")];
+        ths.forEach((th, index) => {
+          if (index >= ths.length - 1) return; // 最后一列后面没有边界
+          const grip = document.createElement("div");
+          grip.className = "col-grip";
+          grip.title = "拖动调整列宽，双击恢复自动";
+          grip.addEventListener("pointerdown", (event) => startColResize(event, index));
+          grip.addEventListener("dblclick", async (event) => {
+            event.stopPropagation();
+            const widths = currentWidths();
+            widths[index] = 0;
+            widths[index + 1] = 0;
+            sheet.colWidths = widths;
+            applyColWidths();
+            await persist();
+          });
+          th.appendChild(grip);
+        });
+      }
+
+
+      function render() {
+        applyHeader();
+        applyColWidths();
+        const tbody = document.getElementById("tbody");
+        const rows = visibleRows();
+        const doneCount = sheet.rows.filter((r) => r.status === "done").length;
+        document.getElementById("stats").innerHTML =
+
+          `共 <b>${sheet.rows.length}</b> 条 · 完成 <b>${doneCount}</b> · 未完成 <b>${sheet.rows.length - doneCount}</b>`;
+
+        document.getElementById("empty").hidden = rows.length > 0;
+        document.getElementById("empty").textContent =
+          sheet.rows.length === 0 ? "还没有内容，点右上角「＋ 新增行」开始。" : "当前筛选下没有条目。";
+
+        tbody.textContent = "";
+        let index = 0;
+        while (index < rows.length) {
+          // merge consecutive rows that share the same non-empty module
+          const module = rows[index].module.trim();
+          let span = 1;
+          if (module) {
+            while (index + span < rows.length && rows[index + span].module.trim() === module) span += 1;
+          }
+
+          for (let k = 0; k < span; k += 1) {
+            const row = rows[index + k];
+            const tr = document.createElement("tr");
+            tr.dataset.id = row.id;
+
+            const noTd = document.createElement("td");
+            noTd.className = "no";
+            noTd.style.paddingLeft = "16px";
+            const rowGrip = document.createElement("span");
+            rowGrip.className = "grip";
+            rowGrip.textContent = "⠿";
+            rowGrip.title = "拖动这一行";
+            rowGrip.addEventListener("pointerdown", (event) => beginDrag(event, [row.id]));
+            const num = document.createElement("span");
+            num.textContent = String(index + k + 1);
+            noTd.append(rowGrip, num);
+            noTd.addEventListener("click", (event) => {
+              event.stopPropagation();
+              setSelection("row", [row.id], row.module);
+            });
+            tr.appendChild(noTd);
+            if (k === 0) {
+              // 关键：把这一组的行 id 在渲染时算好，不要在点击时再 slice(index)
+              // —— index 是循环变量，闭包执行时它已经走到数组末尾了。
+              const groupIds = rows.slice(index, index + span).map((r) => r.id);
+              const modTd = document.createElement("td");
+              modTd.className = "mod";
+              modTd.rowSpan = span;
+              const box = editable(module, async (value) => {
+                sheet.rows.forEach((r) => {
+                  if (groupIds.includes(r.id)) r.module = value;
+                });
+                await persist();
+                render();
+              });
+              // 单击只选中分类，双击才改名 —— 避免想拖动/选中时误改整组名字
+              box.contentEditable = "false";
+              box.classList.add("mod-text");
+              box.addEventListener("dblclick", (event) => {
+                event.stopPropagation();
+                clearSelection();
+                box.contentEditable = "plaintext-only";
+                box.focus();
+                const range = document.createRange();
+                range.selectNodeContents(box);
+                const sel = window.getSelection();
+                sel.removeAllRanges();
+                sel.addRange(range);
+              });
+              box.addEventListener("blur", () => {
+                box.contentEditable = "false";
+              });
+              modTd.appendChild(box);
+              const groupGrip = document.createElement("span");
+              groupGrip.className = "grip group-grip";
+              groupGrip.textContent = "⠿";
+              groupGrip.title = span > 1 ? `拖动整个「${module}」分类（${span} 行）` : "拖动这一行";
+              groupGrip.addEventListener("pointerdown", (event) => beginDrag(event, groupIds));
+              modTd.insertBefore(groupGrip, box);
+              modTd.title =
+                (span > 1 ? `「${module}」共 ${span} 行；` : "") + "单击选中，双击改名，按住可拖动整个分类";
+              modTd.addEventListener("click", (event) => {
+                event.stopPropagation();
+                setSelection("group", groupIds, module);
+              });
+              modTd.style.position = "relative";
+              tr.appendChild(modTd);
+            }
+            const textTd = document.createElement("td");
+            textTd.appendChild(editable(row.text, async (value) => {
+              row.text = value;
+              await persist();
+              render();
+            }));
+            tr.appendChild(textTd);
+
+            const statusTd = document.createElement("td");
+            statusTd.appendChild(statusCell(row));
+            tr.appendChild(statusTd);
+
+            const createdTd = document.createElement("td");
+            createdTd.className = "date";
+            createdTd.appendChild(
+              editable(row.createdAt || "", async (value) => {
+                row.createdAt = parseLooseDate(value) || row.createdAt;
+                await persist();
+                render();
+              }),
+            );
+            tr.appendChild(createdTd);
+
+            const doneTd = document.createElement("td");
+            doneTd.className = "date" + (row.doneAt ? " done" : "");
+            doneTd.appendChild(
+              editable(row.doneAt || "", async (value) => {
+                row.doneAt = parseLooseDate(value);
+                await persist();
+                render();
+              }),
+            );
+            tr.appendChild(doneTd);
+
+            const delTd = document.createElement("td");
+            const delBtn = document.createElement("button");
+            delBtn.className = "del";
+            delBtn.title = "删除这一行";
+            delBtn.textContent = "×";
+            delBtn.addEventListener("click", async (event) => {
+              event.stopPropagation();
+              sheet.rows = sheet.rows.filter((r) => r.id !== row.id);
+              await persist();
+              render();
+            });
+            delTd.appendChild(delBtn);
+            tr.appendChild(delTd);
+
+            tr.addEventListener("click", () => {
+              if (selection.kind === "group") return; // 已选中整组时不打断
+              setSelection("row", [row.id], row.module);
+            });
+
+            tbody.appendChild(tr);
+          }
+          index += span;
+        }
+      }
+
+      function editable(value, commit) {
+        const box = document.createElement("div");
+        box.className = "cell";
+        box.contentEditable = "plaintext-only";
+        box.spellcheck = false;
+        box.textContent = value;
+        const original = value;
+
+        box.addEventListener("focus", () => { editing = true; });
+        box.addEventListener("blur", async () => {
+          editing = false;
+          const next = box.textContent.replace(/\s+/g, " ").trim();
+          box.textContent = next;
+          if (next !== original) await commit(next);
+        });
+        box.addEventListener("keydown", (event) => {
+          if (event.key === "Enter") {
+            event.preventDefault();
+            box.blur();
+          } else if (event.key === "Escape") {
+            box.textContent = original;
+            box.blur();
+          }
+        });
+        return box;
+      }
+
+      function statusButton(row) {
+        const btn = document.createElement("button");
+        btn.className = "status";
+        btn.dataset.status = row.status;
+        const mark = document.createElement("span");
+        mark.className = "mark";
+        btn.append(mark, document.createTextNode(row.status ? statusLabel(row.status) : "—"));
+        btn.title = "点击切换：完成 → 待定 → 未标记";
+        btn.addEventListener("click", async (event) => {
+          event.stopPropagation();
+          row.status = row.status === "done" ? "pending" : row.status === "pending" ? "" : "done";
+          await persist();
+          render();
+        });
+        return btn;
+      }
+
+      /* ---------- 完成情况下拉（Excel 数据验证样式） ---------- */
+      const STATUS_OPTIONS = [
+        { value: "done", label: "完成" },
+        { value: "pending", label: "待定" },
+        { value: "", label: "清除" },
+      ];
+      let statusMenu = null;
+      let statusAnchor = null;
+
+      function closeStatusMenu() {
+        if (!statusMenu) return;
+        statusMenu.remove();
+        statusMenu = null;
+        statusAnchor = null;
+        document.removeEventListener("click", onDocumentClick);
+      }
+
+      function onDocumentClick(event) {
+        if (statusMenu && !statusMenu.contains(event.target)) closeStatusMenu();
+      }
+
+      function statusCell(row) {
+        const wrap = document.createElement("div");
+        wrap.className = "status-cell";
+        wrap.dataset.status = row.status;
+        const label = document.createElement("span");
+        label.className = "status-label";
+        label.textContent = row.status === "done" ? "完成" : row.status === "pending" ? "待定" : "";
+        const arrow = document.createElement("button");
+        arrow.type = "button";
+        arrow.className = "status-arrow";
+        arrow.title = "选择完成情况";
+        arrow.innerHTML =
+          '<svg width="8" height="6" viewBox="0 0 8 6" aria-hidden="true"><path d="M0 0h8L4 6z" fill="currentColor"/></svg>';
+        wrap.append(label, arrow);
+        wrap.addEventListener("click", (event) => {
+          event.stopPropagation();
+          if (statusAnchor === wrap) {
+            closeStatusMenu();
+            return;
+          }
+          openStatusMenu(wrap, row);
+        });
+        return wrap;
+      }
+
+      function openStatusMenu(anchor, row) {
+        closeStatusMenu();
+        const menu = document.createElement("div");
+        menu.className = "status-menu";
+        for (const option of STATUS_OPTIONS) {
+          const item = document.createElement("button");
+          item.type = "button";
+          item.className = "status-item";
+          const text = document.createElement("span");
+          text.textContent = option.label;
+          item.appendChild(text);
+          if (option.value === row.status) {
+            const tick = document.createElement("span");
+            tick.className = "tick";
+            tick.textContent = "✓";
+            item.appendChild(tick);
+          }
+          item.addEventListener("click", async (event) => {
+            event.stopPropagation();
+            const before = row.status;
+            row.status = option.value;
+            applyDoneAt(row, before);
+            closeStatusMenu();
+            await persist();
+            render();
+          });
+          menu.appendChild(item);
+        }
+        document.body.appendChild(menu);
+        const rect = anchor.getBoundingClientRect();
+        const mw = menu.offsetWidth;
+        const mh = menu.offsetHeight;
+        menu.style.left = Math.max(6, Math.min(rect.left, window.innerWidth - mw - 6)) + "px";
+        const below = rect.bottom + 2;
+        menu.style.top = (below + mh > window.innerHeight - 6 ? Math.max(6, rect.top - mh - 2) : below) + "px";
+        statusMenu = menu;
+        statusAnchor = anchor;
+        requestAnimationFrame(() => menu.classList.add("open"));
+        setTimeout(() => document.addEventListener("click", onDocumentClick), 0);
+        document.addEventListener("keydown", onMenuKey, { once: true });
+      }
+
+      function onMenuKey(event) {
+        if (event.key === "Escape") closeStatusMenu();
+      }
+
+      document.querySelector(".wrap")?.addEventListener("scroll", closeStatusMenu, { passive: true });
+
+      /* ---------- actions ---------- */
+      document.getElementById("filters").addEventListener("click", (event) => {
+        const btn = event.target.closest("button[data-filter]");
+        if (!btn) return;
+        const next = btn.dataset.filter;
+        if (!FILTERS.has(next)) return;
+        filter = next;
+        document.querySelectorAll("#filters button").forEach((b) =>
+          b.setAttribute("aria-pressed", String(b.dataset.filter === filter)),
+        );
+        render();
+      });
+
+      /* ---------- 表头配色 ---------- */
+      function openHeaderPicker(anchor) {
+        closeStatusMenu();
+        const pop = document.createElement("div");
+        pop.className = "status-menu header-picker";
+
+        const grid = document.createElement("div");
+        grid.className = "swatch-grid";
+        for (const color of HEADER_PRESETS) {
+          const swatch = document.createElement("button");
+          swatch.type = "button";
+          swatch.className = "swatch";
+          swatch.style.background = color;
+          swatch.title = color;
+          if (normColor(sheet.headerColor) === color) swatch.classList.add("active");
+          swatch.addEventListener("click", async (event) => {
+            event.stopPropagation();
+            sheet.headerColor = color;
+            closeStatusMenu();
+            applyHeader();
+            await persist();
+            render();
+          });
+          grid.appendChild(swatch);
+        }
+
+        const customRow = document.createElement("label");
+        customRow.className = "custom-row";
+        customRow.append(document.createTextNode("自定义"));
+        const input = document.createElement("input");
+        input.type = "color";
+        input.value = normColor(sheet.headerColor) || "#fff200";
+        input.addEventListener("input", () => {
+          sheet.headerColor = input.value;
+          applyHeader();
+        });
+        input.addEventListener("change", async () => {
+          await persist();
+          render();
+        });
+        customRow.appendChild(input);
+
+        const resetBtn = document.createElement("button");
+        resetBtn.type = "button";
+        resetBtn.className = "status-item";
+        resetBtn.textContent = "恢复默认";
+        resetBtn.addEventListener("click", async (event) => {
+          event.stopPropagation();
+          sheet.headerColor = "";
+          closeStatusMenu();
+          applyHeader();
+          await persist();
+          render();
+        });
+
+        pop.append(grid, customRow, resetBtn);
+        document.body.appendChild(pop);
+        const rect = anchor.getBoundingClientRect();
+        const mw = pop.offsetWidth;
+        const mh = pop.offsetHeight;
+        pop.style.left = Math.max(6, Math.min(rect.left, window.innerWidth - mw - 6)) + "px";
+        const below = rect.bottom + 2;
+        pop.style.top = (below + mh > window.innerHeight - 6 ? Math.max(6, rect.top - mh - 2) : below) + "px";
+        statusMenu = pop;
+        statusAnchor = anchor;
+        requestAnimationFrame(() => pop.classList.add("open"));
+        setTimeout(() => document.addEventListener("click", onDocumentClick), 0);
+        document.addEventListener("keydown", onMenuKey, { once: true });
+      }
+
+      document.getElementById("head-color").addEventListener("click", (event) => {
+        event.stopPropagation();
+        const btn = document.getElementById("head-color");
+        if (statusAnchor === btn) {
+          closeStatusMenu();
+          return;
+        }
+        openHeaderPicker(btn);
+      });
+
+      document.getElementById("add").addEventListener("click", async () => {
+        const row = { id: uid(), module: "", text: "", status: "", createdAt: todayStr(), doneAt: "" };
+        if (filter === "done") filter = "all";
+
+        let insertAt = sheet.rows.length;
+        if (selection.kind === "group" && selection.ids.length) {
+          // 选中了某个分类 → 插到该分类的最后一行之后
+          row.module = selection.module;
+          const ids = selection.ids;
+          let lastIndex = -1;
+          sheet.rows.forEach((r, i) => {
+            if (ids.includes(r.id)) lastIndex = i;
+          });
+          if (lastIndex >= 0) insertAt = lastIndex + 1;
+        } else if (selection.kind === "row" && selection.ids.length) {
+          // 选中了某一行 → 插到该行之后，并沿用它的分类
+          const at = sheet.rows.findIndex((r) => r.id === selection.ids[0]);
+          if (at >= 0) {
+            insertAt = at + 1;
+            row.module = sheet.rows[at].module;
+          }
+        }
+        sheet.rows.splice(insertAt, 0, row);
+        await persist();
+        render();
+        const target =
+          document.querySelector(`tr[data-id="${row.id}"] td.mod .cell`) ||
+          document.querySelector(`tr[data-id="${row.id}"] td:nth-child(3) .cell`);
+        if (target) {
+          if (target.classList.contains("mod-text")) target.contentEditable = "plaintext-only";
+          target.focus();
+        }
+      });
+
+      /* ---------- appearance + sync ---------- */
+      const applyAppearance = (appearance) => {
+        const base = appearance?.base;
+        document.documentElement.dataset.base =
+          base === "light" || base === "dark"
+            ? base
+            : window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
+        if (typeof appearance?.locale === "string" && appearance.locale) {
+          document.documentElement.lang = appearance.locale;
+        }
+      };
+      bridge?.on?.("appearance:changed", applyAppearance);
+      if (hasBridge) {
+        bridge.invoke("app.getAppearance").then(applyAppearance).catch(() => applyAppearance(null));
+      } else {
+        applyAppearance(null);
+      }
+
+      // pick up external (AI) edits without clobbering an in-flight edit
+      setInterval(async () => {
+        if (!hasBridge || editing) return;
+        try {
+          const settings = await bridge.invoke("plugin.getSettings");
+          const raw = settings?.sheet;
+          if (!raw || Number(raw.updatedAt) === lastStamp) return;
+          sheet = normalize(raw);
+          lastStamp = sheet.updatedAt;
+          render();
+        } catch { /* ignore */ }
+      }, 1500);
+
+      initColResize();
+
+      load().catch((error) => {
+        document.getElementById("empty").hidden = false;
+        document.getElementById("empty").textContent = "读取数据失败：" + (error?.message || error);
+      });
+    </script>
+  </body>
+</html>

@@ -1,0 +1,152 @@
+{
+  "schemaVersion": 1,
+  "id": "local.minitodo",
+  "name": "MING·待办",
+  "version": "0.2.1",
+  "description": "Excel 风格的待办表：分类 / 待办事项 / 完成情况 三列，单元格可直接编辑，完成情况为 Excel 式下拉选择，并提供 AI 工具供助手批量增删改。",
+  "i18n": {
+    "en": {
+      "name": "MING·Todo",
+      "description": "Excel-style todo sheet with module / task / status columns, inline editing and an agent tool for bulk edits."
+    },
+    "zh-CN": {
+      "name": "MING·待办",
+      "description": "Excel 风格的待办表：分类 / 待办事项 / 完成情况 三列，单元格可直接编辑，完成情况为 Excel 式下拉选择，并提供 AI 工具供助手批量增删改。"
+    }
+  },
+  "author": "local",
+  "main": "main.js",
+  "ui": {
+    "panel": "renderer/index.html",
+    "title": {
+      "en": "MING·Todo",
+      "zh-CN": "MING·待办"
+    },
+    "width": 1080,
+    "height": 760
+  },
+  "contributes": {
+    "commands": [
+      {
+        "id": "minitodo.open",
+        "title": "MING·待办：打开面板",
+        "keywords": [
+          "表格",
+          "待办",
+          "todo",
+          "sheet",
+          "excel",
+          "分类"
+        ],
+        "category": "Productivity"
+      }
+    ],
+    "agentTools": [
+      {
+        "name": "minitodo_manage",
+        "description": "管理「MING·待办」插件的数据（分类/待办事项/完成情况三列）。支持：list 查询；add 新增一条；addMany 批量新增；update 改分类/文字/状态；setStatus 改完成情况；delete 删除；clearDone 清除已完成；reset 清空全部。status 取值 done=完成 / pending=待定 / ''=未标记。match 参数按文字模糊匹配。",
+        "risk": "low",
+        "schema": {
+          "type": "object",
+          "properties": {
+            "action": {
+              "type": "string",
+              "enum": [
+                "list",
+                "add",
+                "addMany",
+                "update",
+                "setStatus",
+                "delete",
+                "clearDone",
+                "reset"
+              ]
+            },
+            "filter": {
+              "type": "string",
+              "enum": [
+                "all",
+                "open",
+                "done",
+                "pending"
+              ]
+            },
+            "module": {
+              "type": "string",
+              "description": "分类名，如 干部考核 / 人资系统 / 福利管理"
+            },
+            "text": {
+              "type": "string",
+              "description": "待办事项文字（add/update 用）"
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "done",
+                "pending",
+                ""
+              ]
+            },
+            "match": {
+              "type": "string",
+              "description": "按文字模糊匹配要修改/删除的行"
+            },
+            "id": {
+              "type": "string",
+              "description": "按 id 精确匹配"
+            },
+            "rows": {
+              "type": "array",
+              "description": "addMany 的批量数据",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "module": {
+                    "type": "string"
+                  },
+                  "text": {
+                    "type": "string"
+                  },
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "done",
+                      "pending",
+                      ""
+                    ]
+                  }
+                },
+                "required": [
+                  "text"
+                ]
+              }
+            }
+          },
+          "required": [
+            "action"
+          ]
+        }
+      }
+    ],
+    "settings": [
+      {
+        "key": "openShortcut",
+        "type": "shortcut",
+        "default": "Mod+Shift+T",
+        "title": "打开 MING·待办",
+        "command": "minitodo.open"
+      }
+    ]
+  },
+  "permissions": [
+    "ui.panel",
+    "agent.tool.register"
+  ],
+  "engines": {
+    "piDesktop": ">=0.1.0"
+  },
+  "activationEvents": [
+    "onCommand:minitodo.open",
+    "onStartup"
+  ]
+}
